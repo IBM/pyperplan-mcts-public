@@ -888,7 +888,9 @@ class CHKUniformNode(UniformEvaluator, FrequentistBackup, _MCTSNode):
                 else:
                     return (1, p.mean())
             else:
-                return (0, p.mean() - (p.b - p.a) * (T ** ( 1 / (tj - 2) ) - 1 ) / 2)
+                l, u = p.support()
+                width = u - l       # upper bound - lower bound
+                return (0, p.mean() - width * (T ** ( 1 / (tj - 2) ) - 1 ) / 2)
         else:
             return (0, p.mean())
 
@@ -911,7 +913,9 @@ class CHKPowerNode(PowerEvaluator, FrequentistBackup, _MCTSNode):
                 else:
                     return (1, p.mean())
             else:
-                return (0, p.mean() - (p.b - p.a) * (T ** ( 1 / (tj - 2) ) - 1 ) / 2)
+                l, u = p.support()
+                width = u - l       # upper bound - lower bound
+                return (0, p.mean() - width * (T ** ( 1 / (tj - 2) ) - 1 ) / 2)
         else:
             return (0, p.mean())
 
@@ -961,7 +965,9 @@ class UCTVNode(TruncatedGaussianEvaluator, FrequentistBackup, _MCTSNode):
 
     def criteria(self):
         p = self.h_predictive()
-        return p.mean() - math.sqrt( 2 * math.log(self.parent.h.n) * p.var() / self.h.n ) - self.exploration_coefficient * 3 * (p.b-p.a) * math.log(self.parent.h.n) / self.h.n
+        l, u = p.support()
+        width = u - l       # upper bound - lower bound
+        return p.mean() - math.sqrt( 2 * math.log(self.parent.h.n) * p.var() / self.h.n ) - self.exploration_coefficient * 3 * width * math.log(self.parent.h.n) / self.h.n
 
 
 class UCTV(MCTS):
@@ -1058,7 +1064,8 @@ class _NormalizedUCTPlus(MCTS):
 class BaseUCTUniformNode(_MCTSNode):
     def criteria(self):
         p : scipy.stats.rv_continuous = self.h_predictive()
-        width = p.b - p.a       # upper bound - lower bound --- but note that p.a == 0
+        l, u = p.support()
+        width = u - l       # upper bound - lower bound
         return p.mean() - width * math.sqrt( 6 * math.log(self.parent.h.n) * self.h.n )
 
 
@@ -1104,7 +1111,8 @@ class BaseUCTPowerNode:
 class UCTPowerNode(BaseUCTPowerNode, FrequentistBackup, PowerEvaluator, _MCTSNode):
     def criteria(self):
         p : scipy.stats.rv_continuous = self.h_predictive()
-        width = p.b - p.a       # upper bound - lower bound
+        l, u = p.support()
+        width = u - l       # upper bound - lower bound
         # compute an upper confidence bound
         return p.mean() - width * math.sqrt( 6 * math.log(self.parent.h.n) * self.h.n )
 
@@ -1146,7 +1154,8 @@ class UCTGPNode(FrequentistBackup, GPEvaluator, _MCTSNode):
 
     def criteria(self):
         p : scipy.stats.rv_continuous = self.h_predictive()
-        width = p.b - p.a       # upper bound - lower bound
+        l, u = p.support()
+        width = u - l       # upper bound - lower bound
         # compute an upper confidence bound, and revert it.
         return - ( p.mean() + width * math.sqrt( 2 * math.log(self.parent.h.n) * self.h.n ) )
 
@@ -1162,7 +1171,8 @@ class _UCTGP(MCTS):
 class UCTUniform2Node(UniformEvaluator, FrequentistBackup, _MCTSNode):
     def criteria(self):
         p : scipy.stats.rv_continuous = self.h_predictive()
-        width = p.b - p.a       # upper bound - lower bound --- but note that p.a == 0
+        l, u = p.support()
+        width = u - l       # upper bound - lower bound
         T = self.parent.h.n
         tj = self.h.n
 
@@ -1180,7 +1190,8 @@ class UCTUniform2(MCTS):
 class UCTPower2Node(BaseUCTPowerNode, FrequentistBackup, PowerEvaluator, _MCTSNode):
     def criteria(self):
         p : scipy.stats.rv_continuous = self.h_predictive()
-        width = p.b - p.a       # upper bound - lower bound --- but note that p.a == 0
+        l, u = p.support()
+        width = u - l       # upper bound - lower bound
         T = self.parent.h.n
         tj = self.h.n
 

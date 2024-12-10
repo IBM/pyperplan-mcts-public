@@ -819,3 +819,38 @@ class NonParametric(Distribution):
         return self
 
 
+if __name__ == "__main__":
+    p = scipy.stats.uniform(loc=2, scale=5)
+    print(p, "a", p.a, "b", p.b, "width", p.a-p.b, p.mean(), p.support())
+    # works
+    assert p.mean() == 4.5
+    assert p.support()[0] == 2
+    assert p.support()[1] == 2+5
+    assert p.support()[1] - p.support()[0] == 5
+    # fails
+    # assert p.a == 2
+    # assert p.b == 2+5
+    # assert p.a - p.b == 5
+
+    p = scipy.stats.powerlaw(a=1.2, loc=2, scale=5)
+    print(p, "a", p.a, "b", p.b, "width", p.a-p.b, p.mean(), p.support())
+    assert p.support()[0] == 2
+    assert p.support()[1] == 2+5
+    assert p.support()[1] - p.support()[0] == 5
+    # fails
+    # assert p.a == 2
+    # assert p.b == 2+5
+    # assert p.a - p.b == 5
+
+    p = scipy.stats.beta(a=100, b=100, loc=2, scale=5)
+    print(p, "a", p.a, "b", p.b, "width", p.a-p.b, p.mean(), p.support())
+    assert p.mean() == 4.5
+    assert p.support()[0] == 2
+    assert p.support()[1] == 2+5
+    assert p.support()[1] - p.support()[0] == 5
+    # fails
+    # assert p.a == 2
+    # assert p.b == 2+5
+    # assert p.a - p.b == 5
+
+
