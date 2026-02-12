@@ -58,11 +58,11 @@ class LispIterator:
         """Returns true iff the tree is a structure (has subtrees)."""
         return isinstance(self.contents, list)
 
-    def empty(self):
+    def empty(self) -> bool:
         self._raise_if(self.is_word(), "cannot call empty on word")
-        return self.peek() == None
+        return self.peek() is None
 
-    def get_word(self):
+    def get_word(self) -> str:
         """If called on a word, return the word as a string.
         If called on a structure, raise ParseError."""
         self._raise_if(self.is_structure(), "not a word")
@@ -101,7 +101,7 @@ class LispIterator:
         except StopIteration:
             self._raise_if(True, "already at end")
 
-    def try_match(self, word):
+    def try_match(self, word) -> bool:
         """Structure only. If next element is the given word, return
         True and advance. Otherwise, return False and do not advance.
         May be safely called if already at the end."""

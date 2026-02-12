@@ -24,7 +24,7 @@ import sys
 import time
 
 from . import grounding, heuristics, search, tools
-from .pddl.parser import Parser
+from .pddl import Parser, Problem, Domain
 
 
 SEARCHES = {
@@ -107,7 +107,7 @@ def find_domain(problem):
     return domain
 
 
-def _parse(domain_file, problem_file):
+def _parse(domain_file:str, problem_file:str) -> Problem:
     # Parsing
     parser = Parser(domain_file, problem_file)
     logging.info(f"Parsing Domain {domain_file}")

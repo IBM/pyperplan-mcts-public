@@ -19,7 +19,13 @@
 Building the search node and associated methods
 """
 
+from __future__ import annotations # necessary for forward-referenced classes
 
+from ..task import Facts, Operator
+from dataclasses import dataclass
+from typing import Optional
+
+@dataclass
 class SearchNode:
     """
     The SearchNode class implements recursive data structure to build a
@@ -27,21 +33,10 @@ class SearchNode:
     node and contains informations about the state, action to arrive
     the node and the path length in the count of applied operators.
     """
-
-    def __init__(self, state, parent, action, g):
-        """
-        Construct a search node
-
-        @param state: The state to store in the search space.
-        @param parent: The parent node in the search space.
-        @param action: The action which produced the state.
-        @param g: The path length of the node in the count of applied
-                  operators.
-        """
-        self.state = state
-        self.parent = parent
-        self.action = action
-        self.g = g
+    state:Facts
+    parent:Optional[SearchNode]
+    action:Optional[Operator]
+    g:int
 
     def extract_solution(self):
         """
@@ -56,7 +51,7 @@ class SearchNode:
         return solution
 
 
-def make_root_node(initial_state):
+def make_root_node(initial_state:Facts):
     """
     Construct an initial search node. The root node of the search space
     does not links to a parent node, does not contains an action and the
@@ -67,7 +62,7 @@ def make_root_node(initial_state):
     return SearchNode(initial_state, None, None, 0)
 
 
-def make_child_node(parent_node, action, state):
+def make_child_node(parent_node:SearchNode, action:Operator, state:Facts):
     """
     Construct a new search node containing the state and the applied action.
     The node is linked to the given parent node.

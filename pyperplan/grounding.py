@@ -26,15 +26,17 @@ import logging
 import re
 
 from .task import Operator, Task
-
+from .pddl import Type, Predicate, Effect, Action, Domain, Problem
+from typing import Collection, Optional
 
 # controls mass log output
 verbose_logging = False
 
 
-def ground(
-    problem, remove_statics_from_initial_state=True, remove_irrelevant_operators=True
-):
+def ground(problem : Problem,
+           remove_statics_from_initial_state : bool = True,
+           remove_irrelevant_operators : bool = True
+           ) -> Task:
     """
     This is the main method that grounds the PDDL task and returns an
     instance of the task.Task class.
@@ -57,7 +59,7 @@ def ground(
     predicates = domain.predicates.values()
 
     # Objects
-    objects = problem.objects
+    objects : dict[str, Type] = problem.objects
     objects.update(domain.constants)
     if verbose_logging:
         logging.debug("Objects:\n%s" % objects)
@@ -106,8 +108,7 @@ def ground(
     if remove_irrelevant_operators:
         operators = _relevance_analysis(operators, goals)
 
-    name = problem.name
-    return Task(name, facts, init, goals, operators)
+    return Task(problem.name, frozenset(facts), frozenset(init), frozenset(goals), operators)
 
 
 def _relevance_analysis(operators, goals):
@@ -162,7 +163,7 @@ def _relevance_analysis(operators, goals):
     return [op for op in operators if not op in del_operators]
 
 
-def _get_statics(predicates, actions):
+def _get_statics(predicates, actions:list[Operator]) -> list[str]:
     """
     Determine all static predicates and return them as a list.
 
@@ -171,20 +172,17 @@ def _get_statics(predicates, actions):
     doesn't occur in an effect of an action.
     """
 
-    def get_effects(action):
+    def get_effects(action : Action):
         return action.effect.addlist | action.effect.dellist
 
-    effects = [get_effects(action) for action in actions]
-    effects = set(itertools.chain(*effects))
-
-    def static(predicate):
-        return not any(predicate.name == eff.name for eff in effects)
-
-    statics = [pred.name for pred in predicates if static(pred)]
+    fluents = {p.name for action in actions for p in get_effects(action)}
+    statics = [p.name for p in predicates if p.name not in fluents]
+    logging.debug("fluents:%s"%[name for name in fluents])
+    logging.debug("statics:%s"%[name for name in statics])
     return statics
 
 
-def _create_type_map(objects):
+def _create_type_map(objects:dict[str,Type]) -> dict[Type, set[str]]:
     """
     Create a map from each type to its objects.
 
@@ -198,19 +196,16 @@ def _create_type_map(objects):
 
     # for every type we append the corresponding object
     for object_name, object_type in objects.items():
-        parent_type = object_type.parent
-        while True:
+        type_map[object_type].add(object_name)
+        while object_type.parent is not None:
+            object_type = object_type.parent
             type_map[object_type].add(object_name)
-            object_type, parent_type = parent_type, object_type.parent
-            if parent_type is None:
-                # if object_type is None:
-                break
 
     # TODO sets in map should be ordered lists
     return type_map
 
 
-def _collect_facts(operators):
+def _collect_facts(operators) -> set[str]:
     """
     Collect all facts from grounded operators (precondition, add
     effects and delete effects).
@@ -221,7 +216,7 @@ def _collect_facts(operators):
     return facts
 
 
-def _ground_actions(actions, type_map, statics, init):
+def _ground_actions(actions:Collection[Action], type_map:dict[Type, set[str]], statics, init) -> list[Operator]:
     """
     Ground a list of actions and return the resulting list of operators.
 
@@ -235,7 +230,7 @@ def _ground_actions(actions, type_map, statics, init):
     return operators
 
 
-def _find_pred_in_init(pred_name, param, sig_pos, init):
+def _find_pred_in_init(pred_name:str, param, sig_pos, init) -> bool:
     """
     This method is used to check whether an instantiation of the predicate
     denoted by pred_name with the parameter param at position sig_pos is
@@ -257,19 +252,18 @@ def _find_pred_in_init(pred_name, param, sig_pos, init):
     return any([match_init.match(string) for string in init])
 
 
-def _ground_action(action, type_map, statics, init):
+def _ground_action(action:Action, type_map:dict[Type, set[str]], statics, init) -> list[Operator]:
     """
     Ground the action and return the resulting list of operators.
     """
     logging.debug("Grounding %s" % action.name)
-    param_to_objects = {}
+    param_to_objects : dict[str,set[str]] = dict()
 
     for param_name, param_types in action.signature:
+        assert isinstance(param_types, list)
         # List of sets of objects for this parameter
-        objects = [type_map[type] for type in param_types]
         # Combine the sets into one set
-        objects = set(itertools.chain(*objects))
-        param_to_objects[param_name] = objects
+        param_to_objects[param_name] = set(itertools.chain(*[type_map[type] for type in param_types]))
 
     # For each parameter that is not constant,
     # remove all invalid static preconditions
@@ -310,12 +304,10 @@ def _ground_action(action, type_map, statics, init):
         _create_operator(action, dict(assign), statics, init) for assign in assignments
     ]
     # Filter out the None values
-    ops = filter(bool, ops)
-
-    return ops
+    return [ op for op in ops if op is not None ]
 
 
-def _create_operator(action, assignment, statics, init):
+def _create_operator(action:Action, assignment, statics, init) -> Optional[Operator]:
     """Create an operator for "action" and "assignment".
 
     Statics are handled here. True statics aren't added to the
@@ -323,9 +315,9 @@ def _create_operator(action, assignment, statics, init):
     in the ungrounded precondition, the operator won't be created.
     @param assignment: mapping from predicate name to object name
     """
-    precondition_facts = set()
+    precondition_facts : set[str] = set()
     for precondition in action.precondition:
-        fact = _ground_atom(precondition, assignment)
+        fact : str = _ground_atom(precondition, assignment)
         predicate_name = precondition.name
         if predicate_name in statics:
             # Check if this precondition is false in the initial state
@@ -345,18 +337,19 @@ def _create_operator(action, assignment, statics, init):
     # Note that if a fact is in the delete and in the add effects,
     # it has already been deleted in the previous step.
     add_effects -= precondition_facts
+
     args = [assignment[name] for name, types in action.signature]
     name = _get_grounded_string(action.name, args)
-    return Operator(name, precondition_facts, add_effects, del_effects)
+    return Operator(name, frozenset(precondition_facts), frozenset(add_effects), frozenset(del_effects))
 
 
-def _get_grounded_string(name, args):
+def _get_grounded_string(name:str, args:list[str]) -> str:
     """We use the lisp notation (e.g. "(unstack c e)")."""
     args_string = " " + " ".join(args) if args else ""
     return f"({name}{args_string})"
 
 
-def _ground_atom(atom, assignment):
+def _ground_atom(atom:Predicate, assignment:dict[str,str]) -> str:
     """
     Return a string with the grounded representation of "atom" with respect
     to "assignment".
@@ -370,17 +363,17 @@ def _ground_atom(atom, assignment):
     return _get_grounded_string(atom.name, names)
 
 
-def _ground_atoms(atoms, assignment):
+def _ground_atoms(atoms:Collection[Predicate], assignment:dict[str,str]) -> set[str]:
     """Return a set of the grounded representation of the atoms."""
     return {_ground_atom(atom, assignment) for atom in atoms}
 
 
-def _get_fact(atom):
+def _get_fact(atom:Predicate) -> str:
     """Return the string representation of the grounded atom."""
     args = [name for name, types in atom.signature]
     return _get_grounded_string(atom.name, args)
 
 
-def _get_partial_state(atoms):
+def _get_partial_state(atoms:Collection[Predicate]) -> set[str]:
     """Return a set of the string representation of the grounded atoms."""
-    return frozenset(_get_fact(atom) for atom in atoms)
+    return {_get_fact(atom) for atom in atoms}

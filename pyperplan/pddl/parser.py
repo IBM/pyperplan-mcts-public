@@ -16,10 +16,12 @@
 # along with this program.  If not, see <http://www.gnu.org/licenses/>
 #
 
+from __future__ import annotations # necessary for forward-referenced classes
+
 from .errors import *
-from .lisp_parser import parse_lisp_iterator
+from .lisp_parser import parse_lisp_iterator, LispIterator
 from .parser_common import *
-from .tree_visitor import TraversePDDLDomain, TraversePDDLProblem, Visitable
+from typing import Optional, Union, Sequence
 
 
 """
@@ -28,13 +30,40 @@ Partial parser for each AST node are implemented
 and called recursively to construct a complete parse.
 """
 
-# This emulates an c/c++ enum to distinguish between formulas variables and
-# constants in formulas.
-(TypeFormula, TypeVariable, TypeConstant) = range(3)
-
 ###
 ### Definitions of AST nodes
 ###
+
+class Visitable:
+    """
+    The Visitable class is part of the Visitor Pattern. Every AST node created
+    by the Parser derives from this class.
+
+    The accept-method calls the appropriate method of the visitor.
+    """
+
+    def __init__(self, vname=None):
+        """Constructor of the Visitable.
+
+        Keyword arguments:
+        vname -- the name of the of the callback that will be called on the
+                 visitor instance
+        """
+        self._visitorName = vname
+
+    def accept(self, visitor):
+        if self._visitorName is None:
+            raise ValueError("Error: visit method of uninitialized visitor " "called!")
+        # get the appropriate method of the visitor instance
+        m = getattr(visitor, self._visitorName)
+        # ensure that the method is callable
+        if not hasattr(m, "__call__"):
+            raise ValueError(
+                "Error: cannot call undefined method: %s on "
+                "visitor" % self._visitorName
+            )
+        # and finally call the callback
+        m(self)
 
 
 class Keyword(Visitable):
@@ -54,7 +83,7 @@ class Keyword(Visitable):
 class Variable(Visitable):
     """This class represents the AST node for a pddl variable."""
 
-    def __init__(self, name, types=None):
+    def __init__(self, name : str, types : Optional[list[Type]]):
         """Construct a new Variable.
 
         Keyword arguments:
@@ -66,14 +95,13 @@ class Variable(Visitable):
         """
         self._visitorName = "visit_variable"
         self.name = name
-        self.typed = types != None  # either True or False
-        self.types = types  # either None or a List of Types
+        self.types = types
 
 
 class Type(Visitable):
     """This class represents the AST node for a pddl type."""
 
-    def __init__(self, name, parent=None):
+    def __init__(self, name : str, parent : Optional[str]):
         """Construct a new Type.
 
         Keyword arguments:
@@ -83,13 +111,29 @@ class Type(Visitable):
         """
         self._visitorName = "visit_type"
         self.name = name
-        self.parent = parent  # either None or a Type
+        self.parent = parent
+
+
+class Object(Visitable):
+    """This class represents the AST node for a pddl object."""
+
+    def __init__(self, name : str, typename : Optional[str]):
+        """Construct a new Object AST node.
+
+        Keyword arguments:
+        name -- the name of the object
+        type -- the name of this objects Type
+        """
+        self._visitorName = "visit_object"
+        self.name = name
+        self.typeName = typename
+
 
 
 class Predicate(Visitable):
     """This class represents the AST node for a pddl predicate."""
 
-    def __init__(self, name, parameters=None):
+    def __init__(self, name : str, parameters : list[Variable]):
         """Construct a new Predicate.
 
         Keyword arguments:
@@ -98,13 +142,13 @@ class Predicate(Visitable):
         """
         self._visitorName = "visit_predicate"
         self.name = name
-        self.parameters = parameters or []  # a list of Variables
+        self.parameters = parameters # a list of Variables
 
 
 class PredicateInstance(Visitable):
     """This class represents the AST node for a pddl predicate instance."""
 
-    def __init__(self, name, parameters=[]):
+    def __init__(self, name : str, parameters : list[str]):
         """Construct a new Predicate.
 
         Keyword arguments:
@@ -145,7 +189,7 @@ class DomainStmt(Visitable):
 class PreconditionStmt(Visitable):
     """This class represents the AST node for a pddl action precondition."""
 
-    def __init__(self, formula):
+    def __init__(self, formula : Formula):
         """Construct a new PreconditionStmt.
 
         Keyword arguments:
@@ -160,7 +204,7 @@ class PreconditionStmt(Visitable):
 class EffectStmt(Visitable):
     """This class represents the AST node for a pddl action effect."""
 
-    def __init__(self, formula):
+    def __init__(self, formula : Formula):
         """Construct a new EffectStmt.
 
         Keyword arguments:
@@ -172,13 +216,15 @@ class EffectStmt(Visitable):
         self.formula = formula  # a Formula
 
 
-class Formula(Visitable):
+class Formula:
     """
     This class represents the AST node for a pddl formula,
     as it can be specified for preconditions and effects.
     """
 
-    def __init__(self, key, children=None, type=TypeFormula):
+    def __init__(self,
+                 key : str,
+                 children : list[Formuloid]):
         """Construct a new Formula.
 
         Keyword arguments:
@@ -188,16 +234,23 @@ class Formula(Visitable):
         type -- the type of this formulas key --> one of
                 (TypeFormula, TypeVariable, TypeConstant)
         """
-        self._visitorName = "visit_formula"
         self.key = key
-        self.children = children or []  # a list of Formulas
-        self.type = type  # a Type
+        self.children = children
 
+    def __repr__(self):
+        return f"Formula({self.key}, {self.children})"
+
+
+Formuloid = Union[Formula, Variable, str]
 
 class ActionStmt(Visitable):
     """This class represents the AST node for a pddl action."""
 
-    def __init__(self, name, parameters, precond, effect):
+    def __init__(self,
+                 name : str,
+                 parameters : list[Variable],
+                 precond : PreconditionStmt,
+                 effect : EffectStmt):
         """Construct a new Action.
 
         Keyword arguments:
@@ -232,13 +285,13 @@ class DomainDef(Visitable):
     """This class represents the AST node for a pddl domain."""
 
     def __init__(
-        self,
-        name,
-        requirements=None,
-        types=None,
-        predicates=None,
-        actions=None,
-        constants=None,
+            self,
+            name : str,
+            requirements : RequirementsStmt,
+            types        : list[Type],
+            predicates   : PredicatesStmt,
+            actions      : list[ActionStmt],
+            constants    : list[Object],
     ):
         """Construct a new Domain AST node.
 
@@ -251,13 +304,10 @@ class DomainDef(Visitable):
         """
         self._visitorName = "visit_domain_def"
         self.name = name
-        self.requirements = requirements  # a RequirementsStmt
-        self.types = types  # a list of Types
-        self.predicates = predicates  # a PredicatesStmt
-        if actions == None:
-            self.actions = []
-        else:
-            self.actions = actions  # a list of ActionStmt
+        self.requirements = requirements
+        self.types = types
+        self.predicates = predicates
+        self.actions = actions
         self.constants = constants
 
 
@@ -282,21 +332,6 @@ class ProblemDef(Visitable):
         self.goal = goal
 
 
-class Object(Visitable):
-    """This class represents the AST node for a pddl object."""
-
-    def __init__(self, name, type):
-        """Construct a new Object AST node.
-
-        Keyword arguments:
-        name -- the name of the object
-        type -- the name of this objects Type
-        """
-        self._visitorName = "visit_object"
-        self.name = name
-        self.typeName = type
-
-
 class InitStmt(Visitable):
     """
     This class represents the AST node for a pddl problem initial condition.
@@ -315,14 +350,14 @@ class InitStmt(Visitable):
 class GoalStmt(Visitable):
     """This class represents the AST node for a pddl problem goal condition."""
 
-    def __init__(self, formula):
+    def __init__(self, formula : Formula):
         """Construct a new GoalStmt AST node.
 
         Keyword arguments:
         predicates -- a list of predicates denoting the goal codition
         """
         self._visitorName = "visit_goal_stmt"
-        self.formula = formula
+        self.formula : Formula = formula
 
 
 ###
@@ -330,13 +365,13 @@ class GoalStmt(Visitable):
 ###
 
 
-def parse_name(iter, father):
+def parse_name(iter : LispIterator, father) -> str:
     if not iter.peek().is_word():
-        raise ValueError("Error %s predicate statement must contain a name!" % father)
+        raise ValueError("Error %s statement must contain a name!" % father)
     return next(iter).get_word()
 
 
-def parse_list_template(f, iter):
+def parse_list_template(f, iter : LispIterator):
     """This function implements a common pattern used in this parser.
 
     It tries to parse a list of 'f' objects from the string 'string[i:end]'.
@@ -347,16 +382,16 @@ def parse_list_template(f, iter):
     # parse all possible occurences up to the end of the substring
     for elem in iter:
         var = f(elem)
-        if var != None:
+        if var is not None:
             result.append(var)
     return result
 
 
-def _parse_string_helper(iter):
+def _parse_string_helper(iter : LispIterator) -> str:
     return iter.get_word()
 
 
-def _parse_type_helper(iter, type_class):
+def _parse_type_helper(iter : LispIterator, type_class):
     """This function implements another common idiom used in this parser.
 
     It parses a list consisting either of Objects or Variables or Types
@@ -374,7 +409,7 @@ def _parse_type_helper(iter, type_class):
     # hence we need to store each parsed object in a list and attach a new type
     # instance whenever a type is specified
     result = list()
-    tmpList = list()
+    tmpList : list[str] = list()
     while not iter.empty():
         var = next(iter).get_word()
         # print('VAR:', var)
@@ -389,18 +424,18 @@ def _parse_type_helper(iter, type_class):
                     raise ValueError(
                         "Error multiple parent definition must " 'start with "either"'
                     )
-                tlist = parse_list_template(_parse_string_helper, types_iter)
+                tlist : list[str] = parse_list_template(_parse_string_helper, types_iter)
                 while len(tmpList) != 0:
                     result.append(type_class(tmpList.pop(), tlist))
             else:
                 # found type information --> flush objects into result list
-                ctype = next(iter).get_word()
+                ctype : str = next(iter).get_word()
                 while len(tmpList) != 0:
                     if type_class == Variable:
                         result.append(type_class(tmpList.pop(), [ctype]))
                     else:
                         result.append(type_class(tmpList.pop(), ctype))
-        elif var != None and var != "":
+        elif var is not None and var != "":
             # found new object definition --> enqueue
             if type_class == Variable:
                 if var[0] != "?":
@@ -419,7 +454,7 @@ def _parse_type_helper(iter, type_class):
 ###
 
 
-def parse_keyword(iter):
+def parse_keyword(iter : LispIterator) -> Keyword:
     """Parses a keyword from a given substring string[i:end].
     Returns the position in the string after the parsed keyword
     and the keyword itself as a tuple.
@@ -433,7 +468,7 @@ def parse_keyword(iter):
     return Keyword(name[1:])
 
 
-def parse_keyword_list(iter):
+def parse_keyword_list(iter : LispIterator) -> list[Keyword]:
     """Parses a list of keywords using the parse_list_template helper.
 
     Returns a tuple of the position within the string after the parsed list and
@@ -442,7 +477,7 @@ def parse_keyword_list(iter):
     return parse_list_template(parse_keyword, iter)
 
 
-def parse_variable(iter):
+def parse_variable(iter : LispIterator) -> Variable:
     """Parses a Variable from the supplied string.
 
     Returns the position after the variable definition and a Variable instance.
@@ -456,7 +491,7 @@ def parse_variable(iter):
     return Variable(name, None)
 
 
-def parse_typed_var_list(iter):
+def parse_typed_var_list(iter : LispIterator) -> list[Variable]:
     """
     Parses a list of - possibly typed - variables using the _parse_type_helper
     function.
@@ -467,7 +502,7 @@ def parse_typed_var_list(iter):
     return _parse_type_helper(iter, Variable)
 
 
-def parse_parameters(iter):
+def parse_parameters(iter : LispIterator) -> list[Variable]:
     """
     Parses a list of parameters using the parse_typed_var_list parser function.
     """
@@ -480,7 +515,7 @@ def parse_parameters(iter):
     return varList
 
 
-def parse_requirements_stmt(iter):
+def parse_requirements_stmt(iter : LispIterator):
     """Parse the pddl requirements definition.
     Returns an RequirementsStmt.
     """
@@ -493,7 +528,7 @@ def parse_requirements_stmt(iter):
     return RequirementsStmt(keywords)
 
 
-def _parse_types_with_error(iter, keyword, classt):
+def _parse_types_with_error(iter : LispIterator, keyword, classt):
     if not iter.try_match(keyword):
         raise ValueError(
             f'Error keyword "{keyword}" required before {classt.__name__}!'
@@ -510,7 +545,7 @@ _common_types = [(":types", Type), (":objects", Object), (":constants", Object)]
 )
 
 
-def _parse_domain_helper(iter, keyword):
+def _parse_domain_helper(iter : LispIterator, keyword):
     """Parses the domain statement, which consists of the domain name.
 
     Returns a DomainStmt instance.
@@ -519,7 +554,7 @@ def _parse_domain_helper(iter, keyword):
         raise ValueError(
             "Error domain statement must be present before " "domain name!"
         )
-    name = parse_name(iter, "domain")
+    name = parse_name(iter, "domain name")
     return DomainStmt(name)
 
 
@@ -527,7 +562,7 @@ parse_domain_stmt = lambda it: _parse_domain_helper(it, "domain")
 parse_problem_domain_stmt = lambda it: _parse_domain_helper(it, ":domain")
 
 
-def parse_predicate(iter):
+def parse_predicate(iter : LispIterator):
     """
     Parse a single predicate instance by parsing its name and a list of typed
     variables defining the signature.
@@ -538,7 +573,7 @@ def parse_predicate(iter):
     return Predicate(name, params)
 
 
-def parse_predicate_list(iter):
+def parse_predicate_list(iter : LispIterator):
     """Parses a list of predicates using the parse_list_template helper.
 
     Returns a list containing predicates.
@@ -546,13 +581,13 @@ def parse_predicate_list(iter):
     return parse_list_template(parse_predicate, iter)
 
 
-def parse_predicate_instance(iter):
+def parse_predicate_instance(iter : LispIterator) -> PredicateInstance:
     """
     Parses a predicate instance which is a predicate with possibly instantiated
     signature.
     Returns a Predicate instance.
     """
-    name = parse_name(iter, "domain")
+    name = parse_name(iter, "predicate instance")
     params = parse_list_template(_parse_string_helper, iter)
     return PredicateInstance(name, params)
 
@@ -564,7 +599,7 @@ def parse_predicate_instance_list(iter):
     return parse_list_template(parse_predicate_instance, iter)
 
 
-def parse_formula(iter):
+def parse_formula(iter : LispIterator):
     """Parse a Formula recursively
 
     Note: This parses formulas recursively !!
@@ -574,25 +609,21 @@ def parse_formula(iter):
     """
     if iter.is_structure():
         # this is a nested formula
-        type = TypeFormula
         key = iter.peek().get_word()
         next(iter)
         if key[0] in reserved:
             raise ValueError("Error: Formula must not start with reserved " "char!")
-        children = parse_list_template(parse_formula, iter)
+        return Formula(key, parse_list_template(parse_formula, iter))
     else:
         # non nested formula
         key = iter.get_word()
-        children = []
         if key[0] == "?":
-            key = parse_variable(iter)
-            type = TypeVariable
+            return parse_variable(iter)
         else:
-            type = TypeConstant
-    return Formula(key, children, type)
+            return key
 
 
-def _parse_precondition_or_effect(iter, keyword, type):
+def _parse_precondition_or_effect(iter : LispIterator, keyword, type):
     """Parse an action precondition or effect
 
     Returns a PreconditionStmt or EffectStmt instance.
@@ -603,15 +634,15 @@ def _parse_precondition_or_effect(iter, keyword, type):
     return type(cond)
 
 
-def parse_precondition_stmt(it):
-    return _parse_precondition_or_effect(it, ":precondition", PreconditionStmt)
+def parse_precondition_stmt(iter : LispIterator) -> PreconditionStmt:
+    return _parse_precondition_or_effect(iter, ":precondition", PreconditionStmt)
 
 
-def parse_effect_stmt(it):
-    return _parse_precondition_or_effect(it, ":effect", EffectStmt)
+def parse_effect_stmt(iter : LispIterator) -> EffectStmt:
+    return _parse_precondition_or_effect(iter, ":effect", EffectStmt)
 
 
-def parse_action_stmt(iter):
+def parse_action_stmt(iter : LispIterator) -> ActionStmt:
     """
     Parse an action definition which consists of a name, parameters a
     precondition and an effect.
@@ -629,7 +660,7 @@ def parse_action_stmt(iter):
     return ActionStmt(name, param, pre, eff)
 
 
-def parse_predicates_stmt(iter):
+def parse_predicates_stmt(iter : LispIterator):
     """
     Parse a PredicatesStmt which is essentially a list of predicates preceded
     by the ':predicates' keyword.
@@ -644,13 +675,13 @@ def parse_predicates_stmt(iter):
     return PredicatesStmt(preds)
 
 
-def parse_domain_def(iter):
+def parse_domain_def(iter : LispIterator):
     """Main parser method to parse a domain definition.
 
     Recursively calls all parsers needed to parse a domain definition.
     Returns a DomainDef instance
     """
-    defString = parse_name(iter, "domain def")
+    defString = parse_name(iter, "define")
     if defString != "define":
         raise ValueError(
             "Invalid domain definition! --> domain definition "
@@ -658,26 +689,25 @@ def parse_domain_def(iter):
         )
     dom = parse_domain_stmt(next(iter))
     # create new DomainDef
-    domain = DomainDef(dom.name)
+    requirements = RequirementsStmt([])
+    types        = []
+    predicates   = PredicatesStmt([])
+    constants    = []
+    actions = []
     # first parse all optional keywords
     while not iter.empty():
         next_iter = next(iter)
         key = parse_keyword(next_iter.peek())
         if key.name == "requirements":
-            req = parse_requirements_stmt(next_iter)
-            domain.requirements = req
+            requirements = parse_requirements_stmt(next_iter)
         elif key.name == "types":
             types = parse_types_stmt(next_iter)
-            domain.types = types
         elif key.name == "predicates":
-            pred = parse_predicates_stmt(next_iter)
-            domain.predicates = pred
+            predicates = parse_predicates_stmt(next_iter)
         elif key.name == "constants":
-            const = parse_constants_stmt(next_iter)
-            domain.constants = const
+            constants = parse_constants_stmt(next_iter)
         elif key.name == "action":
-            action = parse_action_stmt(next_iter)
-            domain.actions.append(action)
+            actions.append(parse_action_stmt(next_iter))
             # from this point on only actions are allowed to follow
             break
         else:
@@ -688,14 +718,13 @@ def parse_domain_def(iter):
         key = parse_keyword(next_iter.peek())
         if key.name != "action":
             raise ValueError("Error: Found invalid keyword while parsing " "actions")
-        action = parse_action_stmt(next_iter)
-        domain.actions.append(action)
+        actions.append(parse_action_stmt(next_iter))
     # assert end is reached
     iter.match_end()
-    return domain
+    return DomainDef(dom.name, requirements, types, predicates, actions, constants)
 
 
-def parse_problem_name(iter):
+def parse_problem_name(iter : LispIterator):
     """
     Parse a problem name, which is a string, preceded by the ':problem'
     keyword.
@@ -711,7 +740,7 @@ def parse_problem_name(iter):
     return name
 
 
-def parse_problem_def(iter):
+def parse_problem_def(iter : LispIterator):
     """Main method to parse a problem definition.
 
     All parser metthods that are needed to parse a problem are called
@@ -739,7 +768,7 @@ def parse_problem_def(iter):
     return ProblemDef(probname, dom.name, objects, init, goal)
 
 
-def parse_init_stmt(iter):
+def parse_init_stmt(iter : LispIterator):
     """Parse the init statement of a problem definition.
 
     The InitStmt consists of a list of predicates and thus uses
@@ -753,7 +782,7 @@ def parse_init_stmt(iter):
     return InitStmt(preds)
 
 
-def parse_goal_stmt(iter):
+def parse_goal_stmt(iter : LispIterator):
     """Parse the init statement of a problem definition.
 
     The InitStmt consists of an arbitrary formula (STRIPS semantic will be
@@ -767,100 +796,3 @@ def parse_goal_stmt(iter):
     return GoalStmt(f)
 
 
-class Parser:
-    """
-    This is the main Parser class that can be used from outside this module
-    to translate a given domain and problem file into the representation given
-    in pddl.py!
-    """
-
-    def __init__(self, domFile, probFile=None):
-        """Constructor
-
-        Keyword arguments:
-        domFile -- the domain File
-        probFile -- the problem File or None
-        """
-        self.domFile = domFile
-        self.probFile = probFile
-        self.domInput = ""
-        self.probInput = ""
-
-    def _read_input(self, source):
-        """Reads the lisp input from a given source and normalizes it.
-
-        Returns the LispIterator that is read from the source.
-        """
-        result = parse_lisp_iterator(source)
-        return result
-
-    def parse_domain(self, read_from_file=True):
-        """
-        Method that parses a domain, this method will be called from outside
-        the parser.
-
-        Keyword arguments:
-        read_from_file -- defines whether the input should be read from a file
-                          or directly from the input string
-        """
-        if read_from_file:
-            with open(self.domFile, encoding="utf-8") as file:
-                self.domInput = self._read_input(file)
-        else:
-            input = self.domInput.split("\n")
-            self.domInput = self._read_input(input)
-        domAST = parse_domain_def(self.domInput)
-        # initialize the translation visitor
-        visitor = TraversePDDLDomain()
-        # and traverse the AST
-        domAST.accept(visitor)
-        # finally return the pddl.Domain
-        return visitor.domain
-
-    def parse_problem(self, dom, read_from_file=True):
-        """
-        Method that parses a problem, this method will be called from outside
-        the parser.
-
-        Keyword arguments:
-        read_from_file -- defines whether the input should be read from a file
-                          or directly from the input string
-        """
-        if read_from_file:
-            with open(self.probFile, encoding="utf-8") as file:
-                self.probInput = self._read_input(file)
-        else:
-            input = self.probInput.split("\n")
-            self.probInput = self._read_input(input)
-        probAST = parse_problem_def(self.probInput)
-        # initialize the translation visitor
-        visitor = TraversePDDLProblem(dom)
-        # and traverse the AST
-        probAST.accept(visitor)
-        # finally return the pddl.Problem
-        return visitor.get_problem()
-
-    def set_prob_file(self, fname):
-        self.probFile = fname
-
-
-if __name__ == "__main__":
-    # additional imports here to prevent cyclic imports!
-    argparser = argparse.ArgumentParser()
-    argparser.add_argument(dest="domain", help="specify domain file")
-    argparser.add_argument(dest="problem", help="specify problem file", nargs="?")
-    options = argparser.parse_args()
-    if options.domain == None:
-        parser.print_usage()
-        parser.error("Error domain file must be specified")
-    pddlParser = Parser(options.domain)
-    print("-------- Starting to parse supplied domain file!")
-    domain = pddlParser.parse_domain()
-    print("++++++++ parsed domain file successfully")
-    print(domain)
-    if options.problem != None:
-        print("-------- Starting to parse supplied problem file!")
-        pddlParser.set_prob_file(options.problem)
-        problem = pddlParser.parse_problem(domain)
-        print("++++++++ parsed problem file successfully")
-        print(problem)
