@@ -4,3 +4,13 @@
 build/
 dist/
 pyperplan.egg-info/
+.env/
+.venv/
+.vscode/
+*.soln
+*.swp
+tmp.*
+fast-downward-experiments/*
+debug/*
+*#
+*.blocked
