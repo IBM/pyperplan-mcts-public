@@ -1,0 +1,25 @@
+name: pyperplan-mcts-public
+channels:
+  # for parallel
+  - conda-forge
+dependencies:
+  - python=3.12.*
+  - parallel
+  - poppler
+  - uv
+  - pip
+  - pip:
+      - mypy
+      - tqdm
+      - pandas
+      - matplotlib
+      - numpy
+      - scipy
+      - argunparse
+      - ansicolors
+      - sympy
+      - psutil
+      - sortedcontainers
+      - fastparquet
+      - fattrace
+      - --editable .

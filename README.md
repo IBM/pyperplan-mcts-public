@@ -17,6 +17,17 @@ A fast-downward based repository is going to be published separately.
 
 # Setup
 
+Install miniforge3 (open-source version of miniconda3) for environment isolation.
+Follow https://github.com/conda-forge/miniforge?tab=readme-ov-file#requirements-and-installers .
+
+Next, run
+
+> git submodule update --init --recursive
+> conda env create -f environment.yml
+> conda activate pyperplan-mcts-public
+
+to download the dependencies and activate the environment.
+
 
 # Experiments
 
