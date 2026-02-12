@@ -18,6 +18,8 @@
 import heapq
 import logging
 
+from abc import ABCMeta, abstractmethod
+
 from ..task import Operator, Task
 from .heuristic_base import Heuristic
 
@@ -79,6 +81,38 @@ class RelaxedOperator:
         self.cost = 1
         self.counter = len(preconditions)
 
+class _TieBreaker():
+    __metaclass__ = ABCMeta
+
+    @abstractmethod
+    def __call__():
+        """
+        Returns the next tie-breaker value, and updates the `_TieBreaker`'s internal state.
+        """
+        pass
+
+class IncrementalTieBreaker():
+    def __init__(self):
+        logging.debug("Instantiating IncrementalTieBreaker")
+        self.value = 0
+
+    def __call__(self):
+        self.value += 1
+        return self.value
+
+class RandomTieBreaker():
+    def __init__(self, rng):
+        logging.debug("Instantiating RandomTieBreaker")
+        self.rng = rng
+
+    def __call__(self):
+        """
+        Returns random float in open range (0,1).
+        """
+        while True:
+            value = self.rng.random()
+            if value != 0:
+                return value
 
 class _RelaxationHeuristic(Heuristic):
     """This class is the base class for all relaxation heuristics.
@@ -87,7 +121,7 @@ class _RelaxationHeuristic(Heuristic):
     implementation of the hAdd heuristic.
     """
 
-    def __init__(self, task):
+    def __init__(self, task, rng=None):
         """Construct a instance of _RelaxationHeuristic.
 
         Keyword arguments:
@@ -106,8 +140,13 @@ class _RelaxationHeuristic(Heuristic):
         self.operators = []
         self.goals = task.goals
         self.init = task.initial_state
-        self.tie_breaker = 0
         self.start_state = RelaxedFact("start")
+        self.rng = rng
+
+        if self.rng is None:
+            self.tie_breaker = IncrementalTieBreaker()
+        else:
+            self.tie_breaker = RandomTieBreaker(rng)
 
         # Create relaxed facts for all facts in the task description.
         for fact in task.facts:
@@ -145,16 +184,14 @@ class _RelaxationHeuristic(Heuristic):
         heap = []
         # Add a dedicated start state, to cope with operators without
         # preconditions and empty initial state.
-        heapq.heappush(heap, (0, self.tie_breaker, self.start_state))
-        self.tie_breaker += 1
+        heapq.heappush(heap, (0, self.tie_breaker(), self.start_state))
 
         for fact in state:
             # Its order is determined by the distance the facts.
             # As a tie breaker we use a simple counter.
             heapq.heappush(
-                heap, (self.facts[fact].distance, self.tie_breaker, self.facts[fact])
+                heap, (self.facts[fact].distance, self.tie_breaker(), self.facts[fact])
             )
-            self.tie_breaker += 1
 
         # Call the Dijkstra search that performs the forward pass.
         self.dijkstra(heap)
@@ -268,9 +305,8 @@ class _RelaxationHeuristic(Heuristic):
                                 neighbor.cheapest_achiever = operator
                                 # And push it on the queue.
                                 heapq.heappush(
-                                    queue, (tmp_dist, self.tie_breaker, neighbor)
+                                    queue, (tmp_dist, self.tie_breaker(), neighbor)
                                 )
-                                self.tie_breaker += 1
                 # Finally the fact is marked as expanded.
                 fact.expanded = True
 
@@ -377,12 +413,12 @@ class hFFHeuristic(_RelaxationHeuristic):
     It derives from the _RelaxationHeuristic class.
     """
 
-    def __init__(self, task):
+    def __init__(self, task, rng=None):
         """Construct a hFFHeuristic.
 
         FF uses same forward pass as hAdd.
         """
-        super().__init__(task)
+        super().__init__(task, rng)
         self.eval = sum
 
     def calc_h_with_plan(self, node):
@@ -401,18 +437,14 @@ class hFFHeuristic(_RelaxationHeuristic):
             # Its order is determined by the distance the facts.
             # As a tie breaker we use a simple counter.
             heapq.heappush(
-                heap, (self.facts[fact].distance, self.tie_breaker, self.facts[fact])
+                heap, (self.facts[fact].distance, self.tie_breaker(), self.facts[fact])
             )
-            self.tie_breaker += 1
 
         # Call the Dijkstra search that performs the forward pass.
         self.dijkstra(heap)
         h_value = self.calc_goal_h(True)
 
-        if type(h_value) is tuple:
-            return h_value[0], h_value[1]
-        else:
-            return h_value
+        return h_value
 
     def calc_goal_h(self, return_relaxed_plan=False):
         """
