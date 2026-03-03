@@ -1,3 +1,7 @@
 [submodule "timeout"]
 	path = timeout
 	url = https://github.com/guicho271828/timeout.git
+[submodule "experiments/downward-benchmarks"]
+	path = experiments/downward-benchmarks
+	url = https://github.com/asai-pddl-storage/downward-benchmarks.git
+        branch = ecai2024
