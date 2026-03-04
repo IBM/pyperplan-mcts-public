@@ -13,6 +13,9 @@ class SearchResult:
     elapsed    : float = 1e32
     rss     : int = sys.maxsize
     goal_node : Optional[SearchNode] = None
+    h_init : int = sys.maxsize
+    h_hwm  : int = -sys.maxsize
+    above_init : int = 0
 
 
 @dataclass

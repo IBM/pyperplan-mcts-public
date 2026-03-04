@@ -140,10 +140,17 @@ class MCTS:
 
                 is_dead_end = child_node.evaluate(self.evaluator)
                 self.result.evaluations += 1
+
                 if is_dead_end and not self.keep_dead_ends:
                     del child_node.parent.children[child_node.action]
                     del child_node
                     continue
+
+                h = int(child_node.h_predictive().mean())
+                if h > self.result.h_init:
+                    self.result.above_init += 1
+                self.result.h_hwm = max(self.result.h_hwm, h)
+
                 self.TT[packed_child_state] = child_node
 
         return backup_queue
@@ -170,11 +177,17 @@ class MCTS:
 
 
     def search(self,limit=SearchLimit()):
+
+        h_init = int(self.tree.h_predictive().mean())
         self.result = SearchResult(
             expansions  = 0,
             generations = 1, # already generated in self.__init__
             evaluations = 1, # already evaluated in self.__init__
-            elapsed     = 0.0)
+            elapsed     = 0.0,
+            h_init      = h_init,
+            h_hwm       = h_init,
+            above_init  = 0,
+        )
 
         best_criteria = None
 
