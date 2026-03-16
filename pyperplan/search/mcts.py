@@ -146,7 +146,13 @@ class MCTS:
                     del child_node
                     continue
 
-                h = int(child_node.h_predictive().mean())
+                mean = child_node.h_predictive().mean()
+                if isinstance(mean, np.ndarray): # NonParametricEvaluator for ThresholdAscentNode, ExtremeHunterNode, RobustUCTNode
+                    # assert isinstance(child_node.h_predictive(), scipy.stats.multinomial)
+                    values = np.arange(len(mean))
+                    mean = np.dot(values, mean)
+
+                h = int(mean)
                 if h > self.result.h_init:
                     self.result.above_init += 1
                 self.result.h_hwm = max(self.result.h_hwm, h)
@@ -178,7 +184,15 @@ class MCTS:
 
     def search(self,limit=SearchLimit()):
 
-        h_init = int(self.tree.h_predictive().mean())
+        mean = self.tree.h_predictive().mean()
+        if isinstance(mean, np.ndarray): # NonParametricEvaluator for ThresholdAscentNode, ExtremeHunterNode, RobustUCTNode
+            # assert isinstance(self.tree.h_predictive(), scipy.stats.multinomial)
+            values = np.arange(len(mean))
+            mean = np.dot(values, mean)
+
+        logging.debug(mean)
+        h_init = int(mean)
+
         self.result = SearchResult(
             expansions  = 0,
             generations = 1, # already generated in self.__init__
