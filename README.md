@@ -28,6 +28,7 @@ Next, run
 
 to download the dependencies and activate the environment.
 
+An archive containing the experimental results can be found in the [releases](releases) page.
 
 # Experiments
 
