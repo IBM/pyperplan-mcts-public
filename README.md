@@ -22,9 +22,11 @@ Follow https://github.com/conda-forge/miniforge?tab=readme-ov-file#requirements-
 
 Next, run
 
-> git submodule update --init --recursive
-> conda env create -f environment.yml
-> conda activate pyperplan-mcts-public
+``` sh
+git submodule update --init --recursive
+conda env create -f environment.yml
+conda activate pyperplan-mcts-public
+```
 
 to download the dependencies and activate the environment.
 
